@@ -6,8 +6,11 @@
  * the id on the server (which stores a hash of the token); later uploads must
  * present the same token. The read side (`/board/:id`) needs only the id.
  *
- * To publish the same board from another PC, copy the "link code"
- * (`<id>.<token>`) from the Insights tab and paste it there.
+ * Usually the id is a name the user picks ("aerogu34" -> /board/aerogu34) and
+ * the token is derived from that name plus a passphrase, so any PC that enters
+ * the same name + passphrase updates the same board and the tablet's URL never
+ * changes. Older boards with a random id can still be shared with the "link
+ * code" (`<id>.<token>`).
  */
 import { boardSheetFingerprint, type BoardSheet } from "./boardSheet";
 
@@ -36,7 +39,9 @@ export const BOARD_STATE_KEY = "dya-studio-board-state";
 /** Window event fired after the config or publish state changes. */
 export const BOARD_CHANGED_EVENT = "dya-studio-board-changed";
 
-const ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+const ID_PATTERN = /^[A-Za-z0-9_-]{3,64}$/;
+/** Board names chosen by the user (they become the URL). */
+export const BOARD_NAME_PATTERN = /^[a-z0-9_-]{3,40}$/;
 
 function randomString(bytes: number): string {
   const data = new Uint8Array(bytes);
@@ -99,6 +104,40 @@ export function createBoardConfig(): BoardConfig {
   };
 }
 
+/** Lower-case a typed board name into its URL form ("My Board" -> "my-board"). */
+export function normalizeBoardName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[\s.]+/g, "-")
+    .replace(/[^a-z0-9_-]/g, "");
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/**
+ * Board config for a user-chosen name + passphrase. Deterministic, so every
+ * PC that enters the same pair gets the same board (and the same URL).
+ */
+export async function boardConfigFromPassphrase(
+  name: string,
+  passphrase: string,
+  notes = "",
+): Promise<BoardConfig | null> {
+  const id = normalizeBoardName(name);
+  if (!BOARD_NAME_PATTERN.test(id) || passphrase.length < 4) return null;
+  const token = await sha256Hex(`dya-board:${id}:${passphrase}`);
+  return { id, token, autoPublish: true, notes };
+}
+
 export function formatLinkCode(config: BoardConfig): string {
   return `${config.id}.${config.token}`;
 }
@@ -135,7 +174,7 @@ export function loadBoardPublishState(
 export type PublishResult =
   | { status: "published"; publishedAt: string }
   | { status: "unchanged" }
-  | { status: "error"; message: string };
+  | { status: "error"; message: string; httpStatus?: number };
 
 /**
  * Upload the sheet unless it matches what this browser last uploaded
@@ -177,7 +216,7 @@ export async function publishBoardSheet(
     } catch {
       // keep the status text
     }
-    return { status: "error", message };
+    return { status: "error", message, httpStatus: response.status };
   }
   const state: BoardPublishState = {
     fingerprint,

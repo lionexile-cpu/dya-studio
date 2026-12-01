@@ -9,6 +9,7 @@
  *                         The first upload claims the id; later uploads must
  *                         use the same token (only its SHA-256 is stored).
  *   GET  /board/:id       the viewer page (public/board-view.html)
+ *   GET  /board           the viewer, which asks for (or remembers) a board name
  *
  * Board data lives in the BOARD KV namespace as `board:<id>`.
  */
@@ -33,7 +34,7 @@ interface StoredBoard {
   sheet: unknown;
 }
 
-const ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+const ID_PATTERN = /^[A-Za-z0-9_-]{3,64}$/;
 const MAX_BODY_BYTES = 256 * 1024;
 
 function json(
@@ -116,7 +117,7 @@ async function handleBoardApi(
     if (existing) {
       const stored = JSON.parse(existing) as StoredBoard;
       if (!timingSafeEqual(stored.tokenHash, tokenHash)) {
-        return json({ error: "this board belongs to another link code" }, 403);
+        return json({ error: "this board name is already used with a different passphrase" }, 403);
       }
     }
     const etag = (await sha256Hex(body)).slice(0, 16);
@@ -143,8 +144,7 @@ export default {
 
     if (
       parts[0] === "board" &&
-      parts.length === 2 &&
-      ID_PATTERN.test(parts[1])
+      (parts.length === 1 || (parts.length === 2 && ID_PATTERN.test(parts[1])))
     ) {
       const page = await env.ASSETS.fetch(
         new URL("/board-view", url).toString(),

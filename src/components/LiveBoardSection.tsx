@@ -13,13 +13,18 @@ import { useLanguage } from "../hooks/useLanguage";
 import { useBoardPublisher } from "../hooks/useBoardPublisher";
 import type { UseKeymapReturn } from "../hooks/useKeymap";
 import {
+  BOARD_NAME_PATTERN,
+  boardConfigFromPassphrase,
   boardViewUrl,
-  createBoardConfig,
   formatLinkCode,
+  normalizeBoardName,
   parseLinkCode,
+  publishBoardSheet,
   saveBoardConfig,
   type BoardConfig,
+  type PublishResult,
 } from "../lib/boardPublisher";
+import { isBoardSheetPublishable } from "../lib/boardSheet";
 
 function storage(): Storage | null {
   try {
@@ -53,7 +58,22 @@ export function LiveBoardSection({
   const board = useBoardPublisher(keymap, runtimeMacros, { autoSync: true });
   const { config } = board;
   const [linkCodeInput, setLinkCodeInput] = useState("");
+  const [nameInput, setNameInput] = useState<string | null>(null);
+  const [passphrase, setPassphrase] = useState("");
+  const [isJoining, setIsJoining] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const boardName =
+    nameInput ?? normalizeBoardName(board.sheet?.title ?? "keyboard");
+  const errorText = useCallback(
+    (result: Extract<PublishResult, { status: "error" }>) =>
+      result.httpStatus === 403
+        ? tr(
+            "This board name is already used with a different passphrase. Check the passphrase, or pick another name.",
+            "このボード名は別の合言葉で使われています。合言葉を確認するか、別の名前にしてください。",
+          )
+        : `${tr("Upload failed: ", "送信に失敗しました: ")}${result.message}`,
+    [tr],
+  );
 
   const update = useCallback(
     (patch: Partial<BoardConfig>) => {
@@ -64,12 +84,47 @@ export function LiveBoardSection({
     [config],
   );
 
-  const handleCreate = useCallback(() => {
+  const handleJoin = useCallback(async () => {
     const store = storage();
     if (!store) return;
-    saveBoardConfig(store, createBoardConfig());
-    setMessage(null);
-  }, []);
+    const next = await boardConfigFromPassphrase(
+      boardName,
+      passphrase,
+      config?.notes ?? "",
+    );
+    if (!next) {
+      setMessage(
+        tr(
+          "Use 3+ letters, digits, - or _ for the name and at least 4 characters for the passphrase.",
+          "ボード名は英小文字・数字・-・_ で3文字以上、合言葉は4文字以上にしてください。",
+        ),
+      );
+      return;
+    }
+    // Upload right away so a name taken with another passphrase is caught
+    // here, not later in the background.
+    saveBoardConfig(store, next);
+    const sheet = board.sheet;
+    if (sheet && isBoardSheetPublishable(sheet)) {
+      setIsJoining(true);
+      const result = await publishBoardSheet(store, next, sheet, {
+        force: true,
+      });
+      setIsJoining(false);
+      if (result.status === "error") {
+        saveBoardConfig(store, config);
+        setMessage(errorText(result));
+        return;
+      }
+    }
+    setPassphrase("");
+    setMessage(
+      tr(
+        "Board ready. Open the URL below on the tablet (once — it never changes).",
+        "ボードを設定しました。下のURLをタブレットで開いてください（URLは今後変わりません）。",
+      ),
+    );
+  }, [boardName, passphrase, config, board.sheet, tr, errorText]);
 
   const handleApplyLinkCode = useCallback(() => {
     const parsed = parseLinkCode(linkCodeInput);
@@ -107,13 +162,11 @@ export function LiveBoardSection({
   const handlePublishNow = useCallback(async () => {
     const result = await board.publish(true);
     if (result.status === "error") {
-      setMessage(
-        `${tr("Upload failed: ", "送信に失敗しました: ")}${result.message}`,
-      );
+      setMessage(errorText(result));
     } else {
       setMessage(tr("Board updated.", "ボードを更新しました。"));
     }
-  }, [board, tr]);
+  }, [board, tr, errorText]);
 
   const url = config ? boardViewUrl(window.location.origin, config.id) : "";
   const publishedAt = board.publishState?.publishedAt
@@ -139,31 +192,78 @@ export function LiveBoardSection({
       </p>
 
       {!config ? (
-        <div className="flex flex-col gap-3">
-          <div>
-            <button className="btn-electric text-sm" onClick={handleCreate}>
-              {tr("Create board", "ボードを作成")}
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-2 items-center">
-            <input
-              id="board-link-code"
-              className="input text-sm flex-1 min-w-0 px-2 py-1 rounded border border-[var(--color-border)] bg-transparent"
-              placeholder={tr(
-                "…or paste a link code from another PC",
-                "…または別のPCで表示した連携コードを貼り付け",
-              )}
-              value={linkCodeInput}
-              onChange={(event) => setLinkCodeInput(event.target.value)}
-            />
+        <div className="flex flex-col gap-3 text-sm">
+          <p className="text-xs text-[var(--color-text-muted)]">
+            {tr(
+              "Pick a board name and a passphrase. The name becomes the tablet's URL; entering the same name and passphrase on another PC (or after clearing the browser) keeps updating the same board, so the URL never has to change.",
+              "ボード名と合言葉を決めてください。ボード名がタブレットで開くURLになります。別のPCやブラウザでも同じ名前と合言葉を入れれば同じボードを更新できるので、URLを作り直す必要はありません。",
+            )}
+          </p>
+          <div className="flex flex-wrap gap-2 items-end">
+            <label className="flex flex-col gap-1 text-xs text-[var(--color-text-muted)]">
+              {tr("Board name", "ボード名")}
+              <input
+                id="board-name"
+                className="text-sm px-2 py-1 rounded border border-[var(--color-border)] bg-transparent text-[var(--color-text)]"
+                value={boardName}
+                onChange={(event) => setNameInput(event.target.value)}
+                autoComplete="off"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-[var(--color-text-muted)]">
+              {tr("Passphrase", "合言葉")}
+              <input
+                id="board-passphrase"
+                type="password"
+                className="text-sm px-2 py-1 rounded border border-[var(--color-border)] bg-transparent text-[var(--color-text)]"
+                value={passphrase}
+                onChange={(event) => setPassphrase(event.target.value)}
+                autoComplete="current-password"
+              />
+            </label>
             <button
-              className="btn-ghost text-sm"
-              onClick={handleApplyLinkCode}
-              disabled={!linkCodeInput.trim()}
+              className="btn-electric text-sm"
+              onClick={() => void handleJoin()}
+              disabled={isJoining || !passphrase}
             >
-              {tr("Link", "連携")}
+              {tr("Use this board", "このボードを使う")}
             </button>
           </div>
+          <div className="text-xs text-[var(--color-text-muted)]">
+            {tr("URL: ", "URL: ")}
+            <code className="break-all">
+              {BOARD_NAME_PATTERN.test(normalizeBoardName(boardName))
+                ? boardViewUrl(
+                    window.location.origin,
+                    normalizeBoardName(boardName),
+                  )
+                : "—"}
+            </code>
+          </div>
+          <details className="text-xs text-[var(--color-text-muted)]">
+            <summary className="cursor-pointer">
+              {tr(
+                "Continue a board made with a link code",
+                "連携コードで作ったボードを使い続ける",
+              )}
+            </summary>
+            <div className="flex flex-wrap gap-2 items-center mt-2">
+              <input
+                id="board-link-code"
+                className="input text-sm flex-1 min-w-0 px-2 py-1 rounded border border-[var(--color-border)] bg-transparent"
+                placeholder={tr("Paste the link code", "連携コードを貼り付け")}
+                value={linkCodeInput}
+                onChange={(event) => setLinkCodeInput(event.target.value)}
+              />
+              <button
+                className="btn-ghost text-sm"
+                onClick={handleApplyLinkCode}
+                disabled={!linkCodeInput.trim()}
+              >
+                {tr("Link", "連携")}
+              </button>
+            </div>
+          </details>
         </div>
       ) : (
         <div className="flex flex-col gap-3 text-sm">
@@ -252,8 +352,8 @@ export function LiveBoardSection({
             <div className="flex flex-col gap-2 mt-2">
               <p>
                 {tr(
-                  "To update the same board from another PC, paste this link code into the same section there. Keep it private: anyone with it can change the board.",
-                  "別のPCから同じボードを更新するには、この連携コードを向こうの同じ欄に貼り付けてください。コードを知っている人はボードを書き換えられるので、他人に渡さないでください。",
+                  "On another PC, enter the same board name and passphrase in this section (or paste this link code). Keep both private: anyone with them can change the board.",
+                  "別のPCでは、この欄に同じボード名と合言葉を入力してください（またはこの連携コードを貼り付け）。知っている人はボードを書き換えられるので、他人に教えないでください。",
                 )}
               </p>
               <div className="flex flex-wrap items-center gap-2">

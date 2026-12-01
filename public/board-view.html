@@ -64,8 +64,8 @@
 (function () {
   "use strict";
   var POLL_MS = 60 * 1000;
-  var m = location.pathname.match(/\/board\/([A-Za-z0-9_-]{8,64})/);
-  var q = location.search.match(/[?&]id=([A-Za-z0-9_-]{8,64})/);
+  var m = location.pathname.match(/\/board\/([A-Za-z0-9_-]{3,64})/);
+  var q = location.search.match(/[?&]id=([A-Za-z0-9_-]{3,64})/);
   var id = m ? m[1] : q ? q[1] : null;
   var HIDE_KEY = "board-hidden-layers:" + id;
   var CACHE_KEY = "board-cache:" + id;
@@ -92,14 +92,37 @@
     return b;
   }
 
+  // Split keyboards have a wide empty gap between the halves; squeeze every
+  // vertical gap wider than MAX_GAP so the keys themselves can be bigger.
+  var MAX_GAP = 0.6;
+  function compact(geo) {
+    var spans = geo.map(function (k) { var b = bbox([k]); return [b.x0, b.x1]; });
+    var sorted = spans.slice().sort(function (a, b) { return a[0] - b[0]; });
+    var cuts = [], end = -Infinity;
+    sorted.forEach(function (s) {
+      if (end > -Infinity && s[0] - end > MAX_GAP) cuts.push({ at: s[0], by: s[0] - end - MAX_GAP });
+      end = Math.max(end, s[1]);
+    });
+    if (!cuts.length) return geo;
+    return geo.map(function (k, i) {
+      var shift = 0;
+      cuts.forEach(function (c) { if (spans[i][0] >= c.at - 1e-6) shift += c.by; });
+      var out = {}; for (var f in k) out[f] = k[f];
+      out.x = k.x - shift;
+      if (k.r) out.rx = (k.rx || 0) - shift;
+      return out;
+    });
+  }
+
   function textSize(text, unit, w) {
     var len = 0;
     for (var i = 0; i < text.length; i++) len += text.charCodeAt(i) > 0xff ? 2 : 1;
-    var base = unit * 0.42;
-    if (len > 2) base = unit * 0.3;
-    if (len > 4) base = unit * 0.23;
-    if (len > 7) base = unit * 0.18;
-    return Math.max(8, Math.min(base, (unit * w * 0.9) / Math.max(1, len * 0.55)));
+    var base = unit * 0.62;
+    if (len > 1) base = unit * 0.5;
+    if (len > 2) base = unit * 0.38;
+    if (len > 4) base = unit * 0.28;
+    if (len > 7) base = unit * 0.21;
+    return Math.max(9, Math.min(base, (unit * w * 0.95) / Math.max(1, len * 0.55)));
   }
 
   // Shrink an element's font until it fits its box (labels never wrap or clip).
@@ -137,19 +160,21 @@
     var hidden = hiddenLayers();
     var shown = [];
     sheet.layers.forEach(function (layer, i) { if (hidden.indexOf(i) < 0) shown.push(i); });
-    var geo = sheet.geometry, b = bbox(geo);
+    var geo = compact(sheet.geometry), b = bbox(geo);
     var gw = b.x1 - b.x0, gh = b.y1 - b.y0;
 
     var notes = $("notes"); notes.textContent = sheet.notes || "";
     var vw = document.documentElement.clientWidth - 16;
-    var landscape = window.innerWidth > window.innerHeight * 1.15 && shown.length > 1;
-    var cols = landscape ? 2 : 1;
-    var rows = Math.ceil(shown.length / cols) || 1;
-    var chrome = $("layers").getBoundingClientRect().top + notes.offsetHeight + 40;
+    var chrome = $("layers").getBoundingClientRect().top + notes.offsetHeight + 34;
     var availH = window.innerHeight - chrome;
-    var unitByW = (vw - (cols - 1) * 14) / cols / gw;
-    var unitByH = (availH / rows - 22) / gh;
-    var unit = Math.max(18, Math.min(unitByW, unitByH, 90) * shrink);
+    // Pick the number of columns that gives the biggest keys.
+    var cols = 1, best = 0;
+    for (var c = 1; c <= Math.max(1, shown.length); c++) {
+      var r = Math.ceil(shown.length / c) || 1;
+      var u = Math.min((vw - (c - 1) * 14) / c / gw, (availH / r - 20) / gh);
+      if (u > best + 0.5) { best = u; cols = c; }
+    }
+    var unit = Math.max(18, Math.min(best, 110) * shrink);
 
     var wrap = $("layers"); wrap.innerHTML = "";
     wrap.style.gridTemplateColumns = "repeat(" + cols + ", max-content)";
@@ -182,16 +207,18 @@
         board.appendChild(el);
         if (!k.k) {
           var t = document.createElement("div"); t.className = "t";
-          t.textContent = k.t;
+          // Allow a line break after "+" (Ctrl+Win+→) instead of mid-word.
+          t.textContent = k.t.replace(/\+/g, "+​");
           el.appendChild(t);
           if (k.h) {
             el.style.paddingBottom = Math.round(unit * 0.26) + "px";
+            el.className += " held";
             var hl = document.createElement("div"); hl.className = "h";
             var hs = document.createElement("span"); hs.textContent = k.h; hl.appendChild(hs);
             hl.style.height = Math.round(unit * 0.26) + "px";
             el.appendChild(hl);
             // Shrink, then abbreviate (Function -> Func -> Fun) if it still doesn't fit.
-            var hsz = Math.max(7, Math.round(unit * 0.22));
+            var hsz = Math.max(8, Math.round(unit * 0.22));
             hl.style.fontSize = hsz + "px";
             while (hsz > 7 && hs.offsetWidth > hl.clientWidth) { hsz -= 1; hl.style.fontSize = hsz + "px"; }
             [4, 3, 2].forEach(function (n) {
@@ -202,7 +229,7 @@
           fit(t, el, tsz);
           if (t.offsetWidth > el.clientWidth - 2) {
             // Too long for one line even at the smallest size: wrap to two lines.
-            t.style.whiteSpace = "normal"; t.style.maxWidth = "100%"; t.style.overflowWrap = "anywhere";
+            t.style.whiteSpace = "normal"; t.style.maxWidth = "100%";
             fit(t, el, tsz);
           }
         }
@@ -248,10 +275,21 @@
   }
 
   if (!id) {
+    var last = store("board-last-id");
+    if (last && /^[A-Za-z0-9_-]{3,64}$/.test(last)) { location.replace("/board/" + last); return; }
     $("empty").hidden = false;
-    $("empty").textContent = "ボードIDがありません。DYA Studio の Insights タブに表示されるURLを開いてください。";
+    $("empty").innerHTML =
+      '<form id="pick">ボード名（DYA Studio の Insights タブで決めた名前）<br>' +
+      '<input id="pickname" autocapitalize="none" autocomplete="off" style="font:inherit;font-size:20px;padding:4px 8px;border:2px solid #000;margin:8px 8px 0 0">' +
+      '<button style="font:inherit;font-size:18px;padding:4px 14px;border:2px solid #000;background:#000;color:#fff">表示</button></form>';
+    $("pick").onsubmit = function (e) {
+      e.preventDefault();
+      var v = $("pickname").value.trim().toLowerCase().replace(/[\s.]+/g, "-").replace(/[^a-z0-9_-]/g, "");
+      if (v.length >= 3) location.href = "/board/" + v;
+    };
     return;
   }
+  store("board-last-id", id);
   try {
     var cached = JSON.parse(store(CACHE_KEY) || "null");
     if (cached && cached.sheet) { sheet = cached.sheet; etag = cached.etag; render(); }

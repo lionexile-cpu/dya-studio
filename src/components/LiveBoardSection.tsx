@@ -104,7 +104,7 @@ export function LiveBoardSection({
     // Upload right away so a name taken with another passphrase is caught
     // here, not later in the background.
     saveBoardConfig(store, next);
-    const sheet = board.sheet;
+    const sheet = board.currentSheet();
     if (sheet && isBoardSheetPublishable(sheet)) {
       setIsJoining(true);
       const result = await publishBoardSheet(store, next, sheet, {
@@ -124,7 +124,7 @@ export function LiveBoardSection({
         "ボードを設定しました。下のURLをタブレットで開いてください（URLは今後変わりません）。",
       ),
     );
-  }, [boardName, passphrase, config, board.sheet, tr, errorText]);
+  }, [boardName, passphrase, config, board, tr, errorText]);
 
   const handleApplyLinkCode = useCallback(() => {
     const parsed = parseLinkCode(linkCodeInput);

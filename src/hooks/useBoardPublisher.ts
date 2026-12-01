@@ -36,6 +36,16 @@ import type { UseKeymapReturn } from "./useKeymap";
 
 const AUTO_SYNC_DELAY_MS = 3000;
 
+/**
+ * The newest SAVED sheet from any useKeymap() instance. The Keymap tab and the
+ * Insights tab each own an independent keymap copy, and edits saved in the
+ * Keymap tab never reach the Insights copy — so publishing "this instance's"
+ * sheet from Insights could push an outdated keymap. Every publish uses this
+ * shared, most recently changed sheet instead.
+ */
+let latestSavedSheet: BoardSheet | null = null;
+let latestSavedFingerprint: string | null = null;
+
 function safeStorage(): Storage | null {
   try {
     return window.localStorage;
@@ -108,18 +118,44 @@ export function useBoardPublisher(
     config?.notes,
   ]);
 
+  const fingerprint = sheet ? boardSheetFingerprint(sheet) : null;
+  const isSaved =
+    keymap.isFullyLoaded && !keymap.hasUnsavedChanges && sheet !== null;
+  // Record this instance's sheet as the newest one whenever its saved content
+  // changes (a save in the Keymap tab, a reload after reconnecting, ...).
+  useEffect(() => {
+    if (!isSaved || !sheet || !fingerprint) return;
+    if (fingerprint === latestSavedFingerprint) return;
+    latestSavedSheet = sheet;
+    latestSavedFingerprint = fingerprint;
+    // sheet is derived from the same inputs as fingerprint
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSaved, fingerprint]);
+
+  /** The sheet to upload: the newest saved one from any tab. */
+  const currentSheet = useCallback(
+    (): BoardSheet | null => latestSavedSheet ?? sheet,
+    [sheet],
+  );
+
   const publish = useCallback(
     async (force = false): Promise<PublishResult> => {
       const storage = safeStorage();
       if (!storage || !config) {
         return { status: "error", message: "board not set up" };
       }
-      if (!sheet || !isBoardSheetPublishable(sheet)) {
+      const target = latestSavedSheet ?? sheet;
+      if (!target || !isBoardSheetPublishable(target)) {
         return { status: "error", message: "keymap not loaded" };
       }
       setIsPublishing(true);
       try {
-        const result = await publishBoardSheet(storage, config, sheet, {
+        // Notes may have been edited since that sheet was built.
+        const notes = config.notes.trim();
+        const withNotes: BoardSheet = { ...target };
+        if (notes) withNotes.notes = notes;
+        else delete withNotes.notes;
+        const result = await publishBoardSheet(storage, config, withNotes, {
           force,
         });
         setLastResult(result);
@@ -132,16 +168,11 @@ export function useBoardPublisher(
   );
 
   const canAutoSync =
-    options.autoSync === true &&
-    config?.autoPublish === true &&
-    keymap.isFullyLoaded &&
-    !keymap.hasUnsavedChanges &&
-    sheet !== null;
+    options.autoSync === true && config?.autoPublish === true && isSaved;
 
   // Keyed on the content fingerprint (not on `publish`/`sheet` identity), so
   // unrelated re-renders — live key highlighting re-renders the keymap tab
   // constantly — don't keep restarting the debounce timer.
-  const fingerprint = sheet ? boardSheetFingerprint(sheet) : null;
   const publishRef = useRef(publish);
   publishRef.current = publish;
   useEffect(() => {
@@ -156,6 +187,7 @@ export function useBoardPublisher(
     config,
     publishState,
     sheet,
+    currentSheet,
     publish,
     isPublishing,
     lastResult,

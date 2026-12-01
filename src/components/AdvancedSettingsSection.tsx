@@ -271,6 +271,34 @@ const SUBSYSTEM_FIELD_LABELS: Record<string, Record<string, BilingualText>> = {
       en: "Full acceleration at (counts/s)",
       ja: "最大倍率になる速さ（カウント/秒）",
     },
+    scroll_enabled: {
+      en: "Scroll acceleration on",
+      ja: "スクロールの加速を使う",
+    },
+    scroll_min_percent: {
+      en: "Slow scroll multiplier (%)",
+      ja: "スクロール: ゆっくり回したときの倍率（%）",
+    },
+    scroll_max_percent: {
+      en: "Fast scroll multiplier (%)",
+      ja: "スクロール: 速く回したときの倍率（%）",
+    },
+    scroll_speed_low: {
+      en: "Scroll acceleration starts at",
+      ja: "スクロール: 加速が始まる速さ",
+    },
+    scroll_speed_high: {
+      en: "Full scroll acceleration at",
+      ja: "スクロール: 最大倍率になる速さ",
+    },
+    scroll_inertia: {
+      en: "Scroll inertia (% kept per 100 ms, 0 = off)",
+      ja: "スクロールの慣性（0で無効）",
+    },
+    scroll_inertia_speed: {
+      en: "Inertia starts from speed",
+      ja: "慣性が働く最低の速さ",
+    },
   },
 };
 
@@ -323,6 +351,34 @@ const SUBSYSTEM_FIELD_DESCRIPTIONS: Record<
     speed_high: {
       en: "At and above this speed the fast multiplier is used; in between it blends smoothly.",
       ja: "この速さ以上で「速く」の倍率になります。間はなめらかに切り替わります。下げると加速が早く効きます。",
+    },
+    scroll_enabled: {
+      en: "Speed-dependent scroll acceleration and inertia on or off.",
+      ja: "スクロールの加速のオン/オフです。オフにするとボールの回転量どおりにスクロールします。",
+    },
+    scroll_min_percent: {
+      en: "Scroll multiplier for slow, line-by-line scrolling (100 = about one notch per 2.5 mm of ball travel).",
+      ja: "ゆっくり回したときのスクロール倍率です。100でボール約2.5mmにつき1ノッチ。少しずつ読み進めたいときの細かさです。",
+    },
+    scroll_max_percent: {
+      en: "Scroll multiplier when the ball is spun fast. Raise it to jump further.",
+      ja: "速く回したときのスクロール倍率です。上げるとチャットなどを一気にさかのぼれます。",
+    },
+    scroll_speed_low: {
+      en: "Below this scroll speed (wheel units/s, 16 = one notch) the slow multiplier is used.",
+      ja: "この速さ以下ではゆっくりの倍率のままです（単位: ホイール量/秒、16で1ノッチ）。",
+    },
+    scroll_speed_high: {
+      en: "At and above this scroll speed the fast multiplier is used.",
+      ja: "この速さ以上で速く回したときの倍率になります。",
+    },
+    scroll_inertia: {
+      en: "After a fast flick, scrolling keeps going and slows down. This is the percentage of speed kept every 100 ms (higher = coasts longer). Touch the ball or press any key to stop. 0 disables.",
+      ja: "素早く弾いて止めた後もスクロールが続き、だんだん減速します。100msごとに残す速さの割合で、大きいほど長く滑ります（目安40〜70）。ボールに触れるかキーを押すと止まります。0で無効。",
+    },
+    scroll_inertia_speed: {
+      en: "Inertia only starts after a scroll at least this fast, so normal scrolling stops where you stop.",
+      ja: "これより速く弾いたときだけ慣性が働きます。普通のスクロールは止めた位置でぴたっと止まります。",
     },
   },
   [RUNTIME_MACRO_IDENTIFIER]: {

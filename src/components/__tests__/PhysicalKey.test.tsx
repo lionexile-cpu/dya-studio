@@ -58,3 +58,20 @@ describe("PhysicalKey — changed from default", () => {
     expect(screen.getByTitle("Reset to original")).toBeInTheDocument();
   });
 });
+
+describe("PhysicalKey — key face", () => {
+  it("shows the tap label large and the hold label underneath", () => {
+    renderKey({
+      displayName: "Alpha Mod-Tap LCtrl A",
+      face: { t: "A", h: "Ctrl" },
+    });
+    expect(screen.getByText("A")).toBeInTheDocument();
+    expect(screen.getByText("Ctrl")).toBeInTheDocument();
+    expect(screen.queryByText(/Alpha Mod-Tap/)).not.toBeInTheDocument();
+  });
+
+  it("draws transparent keys as a muted marker", () => {
+    renderKey({ displayName: "Trans", face: { t: "", k: "trans" } });
+    expect(screen.getByText("▽")).toBeInTheDocument();
+  });
+});

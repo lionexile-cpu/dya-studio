@@ -241,8 +241,37 @@ const SECTION_DESCRIPTIONS: Record<string, BilingualText> = {
 };
 
 // Human-readable section titles, shown before the raw subsystem identifier.
+const POINTER_ACCEL_IDENTIFIER = "ptr_accel";
+
 const SECTION_TITLES: Record<string, BilingualText> = {
   [RUNTIME_HOLD_TAP_IDENTIFIER]: RUNTIME_HOLD_TAP_SECTION_TITLE,
+  [POINTER_ACCEL_IDENTIFIER]: {
+    en: "Pointer acceleration (trackball)",
+    ja: "ポインター加速（トラックボール）",
+  },
+};
+
+// Readable row labels for subsystems whose raw keys are cryptic.
+const SUBSYSTEM_FIELD_LABELS: Record<string, Record<string, BilingualText>> = {
+  [POINTER_ACCEL_IDENTIFIER]: {
+    enabled: { en: "Acceleration on", ja: "加速を使う" },
+    min_percent: {
+      en: "Slow multiplier (%)",
+      ja: "ゆっくり動かしたときの倍率（%）",
+    },
+    max_percent: {
+      en: "Fast multiplier (%)",
+      ja: "速く動かしたときの倍率（%）",
+    },
+    speed_low: {
+      en: "Acceleration starts at (counts/s)",
+      ja: "加速が始まる速さ（カウント/秒）",
+    },
+    speed_high: {
+      en: "Full acceleration at (counts/s)",
+      ja: "最大倍率になる速さ（カウント/秒）",
+    },
+  },
 };
 
 // Field descriptions that only make sense in the context of one subsystem
@@ -272,6 +301,28 @@ const SUBSYSTEM_FIELD_DESCRIPTIONS: Record<
     layers: {
       en: "Layers on which this combo is active.",
       ja: "このコンボが有効になるレイヤーです。",
+    },
+  },
+  [POINTER_ACCEL_IDENTIFIER]: {
+    enabled: {
+      en: "Turn speed-dependent acceleration on or off. Off = always the slow multiplier.",
+      ja: "速さに応じた加速のオン/オフです。オフにすると常に「ゆっくり」の倍率になります。",
+    },
+    min_percent: {
+      en: "Multiplier for slow, precise movement. Lower it for finer control (100 = as is).",
+      ja: "ゆっくり転がしたときの倍率です。細かい操作をしやすくしたいなら下げます（100で等倍）。",
+    },
+    max_percent: {
+      en: "Multiplier when flicking the ball fast. Raise it to cross the screen with less rolling.",
+      ja: "素早く転がしたときの倍率です。上げると少ない転がしで画面の端まで届きます。",
+    },
+    speed_low: {
+      en: "Below this speed the slow multiplier is used.",
+      ja: "この速さ以下では「ゆっくり」の倍率のままです。上げると精密操作の範囲が広がります。",
+    },
+    speed_high: {
+      en: "At and above this speed the fast multiplier is used; in between it blends smoothly.",
+      ja: "この速さ以上で「速く」の倍率になります。間はなめらかに切り替わります。下げると加速が早く効きます。",
     },
   },
   [RUNTIME_MACRO_IDENTIFIER]: {
@@ -1481,7 +1532,13 @@ export function CustomSettingsSectionCard({
         );
         return field ? pickText(field.label, language) : undefined;
       }
-    : undefined;
+    : SUBSYSTEM_FIELD_LABELS[section.identifier]
+      ? (setting: Setting) => {
+          const label =
+            SUBSYSTEM_FIELD_LABELS[section.identifier]?.[setting.key];
+          return label ? pickText(label, language) : undefined;
+        }
+      : undefined;
   const formatOptionLabel = isRuntimeHoldTap
     ? (label: string) => runtimeHoldTapFlavorOptionLabel(label, language)
     : undefined;

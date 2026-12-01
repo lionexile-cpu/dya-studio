@@ -17,6 +17,7 @@ import {
   IconSpace,
 } from "@tabler/icons-react";
 import type { KeyPhysicalAttrs, BehaviorBinding } from "../hooks/useKeymap";
+import type { BoardKey } from "../lib/boardSheet";
 import { useLanguage } from "../hooks/useLanguage";
 
 // Base unit size for 1U key in pixels at scale 1.0
@@ -43,6 +44,8 @@ interface PhysicalKeyProps {
   defaultDisplayName?: string;
   /** Display name for the binding */
   displayName: string;
+  /** Tap label / hold label to draw on the key face (falls back to displayName) */
+  face?: BoardKey;
   /** Long display name (for tooltip) */
   longDisplayName?: string;
   /** Original display name (for tooltip when modified) */
@@ -69,6 +72,7 @@ export function PhysicalKey({
   isOriginalKnown = true,
   isChangedFromDefault = false,
   displayName,
+  face,
   longDisplayName,
   originalDisplayName,
   defaultDisplayName,
@@ -141,9 +145,21 @@ export function PhysicalKey({
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      {/* Display Name */}
-      <span
-        className={`
+      {face ? (
+        <KeyFace
+          face={face}
+          fontSize={fontSize}
+          colorClass={
+            isHighlighted
+              ? "text-amber-100"
+              : isModified
+                ? "text-[var(--color-neon)]"
+                : "text-[var(--color-text)]"
+          }
+        />
+      ) : (
+        <span
+          className={`
             flex items-center justify-center
           font-medium text-center leading-tight break-words line-clamp-2
           ${
@@ -154,11 +170,12 @@ export function PhysicalKey({
                 : "text-[var(--color-text)]"
           }
         `}
-        style={{ fontSize: `${fontSize}px` }}
-        title={displayName}
-      >
-        {iconReplace(displayName) || "—"}
-      </span>
+          style={{ fontSize: `${fontSize}px` }}
+          title={displayName}
+        >
+          {iconReplace(displayName) || "—"}
+        </span>
+      )}
 
       {/* Modified indicator */}
       {isModified && (
@@ -322,6 +339,48 @@ const TermToIcon: Record<string, keyof typeof IconComponents> = Object.entries(
   });
   return acc;
 }, {});
+
+/** Tap label in large type; hold label (layer / modifier) small underneath. */
+function KeyFace({
+  face,
+  fontSize,
+  colorClass,
+}: {
+  face: BoardKey;
+  fontSize: number;
+  colorClass: string;
+}) {
+  if (face.k === "trans" || face.k === "none") {
+    return (
+      <span
+        className="text-[var(--color-text-muted)] opacity-60"
+        style={{ fontSize: `${fontSize}px` }}
+      >
+        {face.k === "trans" ? "▽" : "✕"}
+      </span>
+    );
+  }
+  const length = [...face.t].length;
+  const tapScale = length <= 2 ? 1.6 : length <= 5 ? 1.15 : 1;
+  return (
+    <>
+      <span
+        className={`flex items-center justify-center font-semibold text-center leading-tight break-words line-clamp-2 ${colorClass}`}
+        style={{ fontSize: `${Math.round(fontSize * tapScale)}px` }}
+      >
+        {iconReplace(face.t) || "—"}
+      </span>
+      {face.h && (
+        <span
+          className="mt-0.5 max-w-full truncate rounded px-1 text-center leading-tight text-[var(--color-electric)] bg-[var(--color-electric)]/10"
+          style={{ fontSize: `${Math.max(8, Math.round(fontSize * 0.8))}px` }}
+        >
+          {face.h}
+        </span>
+      )}
+    </>
+  );
+}
 
 function iconReplace(str: string): React.ReactNode {
   const splits = str.split(" ");

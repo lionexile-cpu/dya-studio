@@ -17,6 +17,7 @@ import type {
 } from "../hooks/useKeymap";
 import type { PhysicalLayoutModulePresentation } from "../hooks/usePhysicalLayoutModules";
 import { formatBehaviorBinding } from "../lib/behaviorMetadata";
+import { describeBoardKey, type BoardKey } from "../lib/boardSheet";
 import type { KeyboardLayoutType } from "../lib/keyboardLayouts";
 
 // Base unit size for 1U key in pixels at scale 1.0
@@ -234,17 +235,37 @@ export function KeyboardLayout({
     [behaviors, layers, keyboardLayout, runtimeMacros],
   );
 
+  // What the key face shows: the character it types (large) and, for
+  // hold-taps, what holding it does (small). Same labels as the live board.
+  const getKeyFace = useCallback(
+    (binding: BehaviorBinding | undefined): BoardKey | undefined => {
+      if (!binding) return undefined;
+      const behavior = behaviors.get(binding.behaviorId);
+      if (!behavior) return undefined;
+      return describeBoardKey(binding, behavior, {
+        layers: layers.map((item) => ({ id: item.id, name: item.name })),
+        keyboardLayout,
+        runtimeMacros,
+      });
+    },
+    [behaviors, layers, keyboardLayout, runtimeMacros],
+  );
+
   const getKeyLongDisplayName = useCallback(
     (_keyPosition: number, binding: BehaviorBinding | undefined): string => {
       if (!binding) return "—";
       const behavior = behaviors.get(binding.behaviorId) || null;
+      const face = getKeyFace(binding);
+      if (behavior && face?.h) {
+        return `${behavior.displayName}: tap ${face.t} / hold ${face.h}`;
+      }
       return formatBehaviorBinding(binding, behavior, {
         layers: layers,
         keyboardLayout,
         runtimeMacros,
       });
     },
-    [behaviors, layers, keyboardLayout, runtimeMacros],
+    [behaviors, layers, keyboardLayout, runtimeMacros, getKeyFace],
   );
 
   // Get original display name for tooltip
@@ -342,6 +363,7 @@ export function KeyboardLayout({
               isOriginalKnown={originalKnown}
               isChangedFromDefault={changedFromDefault}
               displayName={getKeyDisplayName(position, binding)}
+              face={getKeyFace(binding)}
               longDisplayName={getKeyLongDisplayName(position, binding)}
               originalDisplayName={
                 modified && originalKnown

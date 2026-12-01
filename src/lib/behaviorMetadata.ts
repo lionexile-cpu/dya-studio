@@ -80,7 +80,7 @@ export interface FormatContext {
  * Format a keycode (HID usage) with modifiers for display.
  * Returns a human-readable string representation.
  */
-function formatKeycode(
+export function formatKeycode(
   hidUsage: number,
   keyboardLayout?: import("./keyboardLayouts").KeyboardLayoutType,
 ): string {

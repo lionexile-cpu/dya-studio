@@ -7,13 +7,7 @@
  * - Typing trainer (Oryx-style)
  * - Macro recorder (Vial-style) that appends recorded keys to a runtime macro slot
  */
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   IconCamera,
   IconChartBar,
@@ -29,6 +23,7 @@ import {
 } from "@tabler/icons-react";
 import { ConnectionContext } from "../components/DeviceConnection";
 import { BatteryHistorySection } from "../components/BatteryHistorySection";
+import { LiveBoardSection } from "../components/LiveBoardSection";
 import { KeyboardLayoutContext } from "../contexts/KeyboardLayoutContext";
 import { useKeymap } from "../hooks/useKeymap";
 import { useLanguage } from "../hooks/useLanguage";
@@ -236,7 +231,11 @@ export function InsightsPage() {
         })),
       }),
     );
-    downloadFile("keymap-export.keymap", generateKeymapDtsi(layers), "text/plain");
+    downloadFile(
+      "keymap-export.keymap",
+      generateKeymapDtsi(layers),
+      "text/plain",
+    );
   }, [keymap]);
 
   // --- Snapshots ---
@@ -470,7 +469,9 @@ export function InsightsPage() {
                   <button
                     className="btn-electric text-sm"
                     onClick={() => void inputStream.toggleStream()}
-                    disabled={!inputStream.isAvailable || inputStream.isToggling}
+                    disabled={
+                      !inputStream.isAvailable || inputStream.isToggling
+                    }
                   >
                     {inputStream.isEnabled
                       ? tr("Stop collecting", "計測を停止")
@@ -606,6 +607,12 @@ export function InsightsPage() {
             {/* Battery history (recorded on the keyboard) */}
             <BatteryHistorySection />
 
+            {/* Live cheat-sheet board (e-paper tablet) */}
+            <LiveBoardSection
+              keymap={keymap}
+              runtimeMacros={runtimeMacro.macros}
+            />
+
             {/* Cheat sheet & dtsi export */}
             <section className="glass-card p-4">
               <div className="flex items-center gap-2 mb-3">
@@ -715,8 +722,7 @@ export function InsightsPage() {
                         {new Date(snapshot.savedAt).toLocaleString()}
                       </span>
                       <span className="text-sm text-[var(--color-text-secondary)] truncate flex-1">
-                        {snapshot.note ||
-                          tr("(no note)", "（メモなし）")}
+                        {snapshot.note || tr("(no note)", "（メモなし）")}
                       </span>
                       <button
                         className="p-1 rounded hover:bg-[var(--color-border)] text-[var(--color-text-muted)] hover:text-red-400 transition-colors"
@@ -749,7 +755,9 @@ export function InsightsPage() {
                         </option>
                       ))}
                     </select>
-                    <span className="text-xs text-[var(--color-text-muted)]">→</span>
+                    <span className="text-xs text-[var(--color-text-muted)]">
+                      →
+                    </span>
                     <select
                       value={diffAfterId}
                       onChange={(event) => setDiffAfterId(event.target.value)}
@@ -774,9 +782,13 @@ export function InsightsPage() {
                       <table className="w-full text-sm">
                         <thead>
                           <tr className="text-left text-xs text-[var(--color-text-muted)]">
-                            <th className="py-1 pr-3">{tr("Layer", "レイヤー")}</th>
+                            <th className="py-1 pr-3">
+                              {tr("Layer", "レイヤー")}
+                            </th>
                             <th className="py-1 pr-3">{tr("Key", "キー")}</th>
-                            <th className="py-1 pr-3">{tr("Before", "変更前")}</th>
+                            <th className="py-1 pr-3">
+                              {tr("Before", "変更前")}
+                            </th>
                             <th className="py-1">{tr("After", "変更後")}</th>
                           </tr>
                         </thead>
@@ -990,8 +1002,7 @@ export function InsightsPage() {
 
                   {isRecording && (
                     <p className="text-sm text-[var(--color-neon)] mb-2 animate-pulse">
-                      {tr("Recording...", "録画中...")} (
-                      {recordedEvents.length}{" "}
+                      {tr("Recording...", "録画中...")} ({recordedEvents.length}{" "}
                       {tr("events", "イベント")})
                     </p>
                   )}

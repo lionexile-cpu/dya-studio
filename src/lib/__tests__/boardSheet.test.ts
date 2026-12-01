@@ -1,11 +1,15 @@
+import { webcrypto } from "node:crypto";
 import {
   boardSheetFingerprint,
   buildBoardSheet,
   describeBoardKey,
   isBoardSheetPublishable,
+  shortenBehaviorLabel,
+  typedKeyLabel,
 } from "../boardSheet";
 import {
   BOARD_STATE_KEY,
+  boardConfigFromPassphrase,
   createBoardConfig,
   formatLinkCode,
   loadBoardConfig,
@@ -19,6 +23,9 @@ const HID = (code: number) => (0x07 << 16) | code;
 const KEY_A = HID(0x04);
 const KEY_D = HID(0x07);
 const LCTRL = HID(0xe0);
+const LS = (usage: number) => usage | (0x02 << 24);
+const LC = (usage: number) => usage | (0x01 << 24);
+const LG = (usage: number) => usage | (0x08 << 24);
 
 const kp = {
   displayName: "Key Press",
@@ -105,6 +112,40 @@ describe("describeBoardKey", () => {
   });
 });
 
+describe("typedKeyLabel", () => {
+  it("shows the character a JIS host types", () => {
+    expect(typedKeyLabel(LS(HID(0x1e)), "JIS")).toBe("!");
+    expect(typedKeyLabel(LS(HID(0x1f)), "JIS")).toBe('"');
+    expect(typedKeyLabel(LS(HID(0x2d)), "JIS")).toBe("=");
+    expect(typedKeyLabel(HID(0x2d), "JIS")).toBe("-");
+    expect(typedKeyLabel(LS(HID(0x34)), "JIS")).toBe("*");
+    expect(typedKeyLabel(HID(0x38), "JIS")).toBe("/");
+    expect(typedKeyLabel(LS(HID(0x87)), "JIS")).toBe("_");
+    expect(typedKeyLabel(LS(HID(0x89)), "JIS")).toBe("|");
+    expect(typedKeyLabel(HID(0x31), "JIS")).toBe("]");
+  });
+
+  it("uses US characters by default", () => {
+    expect(typedKeyLabel(LS(HID(0x1f)))).toBe("@");
+    expect(typedKeyLabel(HID(0x34))).toBe("'");
+  });
+
+  it("spells out other modifiers", () => {
+    expect(typedKeyLabel(LC(HID(0x4b)), "JIS")).toBe("Ctrl+PgUp");
+    expect(typedKeyLabel(LS(LG(HID(0x16))), "JIS")).toBe("Shift+Win+S");
+    expect(typedKeyLabel(LS(HID(0x2b)), "JIS")).toBe("Shift+Tab");
+    expect(typedKeyLabel(LCTRL, "JIS")).toBe("Ctrl");
+  });
+});
+
+describe("shortenBehaviorLabel", () => {
+  it("shortens mouse and bluetooth labels", () => {
+    expect(shortenBehaviorLabel("MKP Left Click")).toBe("L-Click");
+    expect(shortenBehaviorLabel("BT Select Profile 2")).toBe("BT2");
+    expect(shortenBehaviorLabel("BT Select Profile")).toBe("BT0");
+  });
+});
+
 function sampleSheet(notes = "") {
   return buildBoardSheet({
     title: "Aerogu34",
@@ -173,6 +214,23 @@ describe("board config and publishing", () => {
     expect(parseLinkCode("nope")).toBeNull();
   });
 
+  it("derives the same board from the same name and passphrase", async () => {
+    // jsdom has no SubtleCrypto; borrow Node's.
+    if (!globalThis.crypto.subtle) {
+      Object.defineProperty(globalThis.crypto, "subtle", {
+        value: webcrypto.subtle,
+        configurable: true,
+      });
+    }
+    const a = await boardConfigFromPassphrase("Aerogu34", "secret-words");
+    const b = await boardConfigFromPassphrase(" aerogu34 ", "secret-words");
+    const c = await boardConfigFromPassphrase("aerogu34", "other-words");
+    expect(a?.id).toBe("aerogu34");
+    expect(a?.token).toBe(b?.token);
+    expect(a?.token).not.toBe(c?.token);
+    expect(await boardConfigFromPassphrase("ab", "secret-words")).toBeNull();
+  });
+
   it("uploads once and skips unchanged content", async () => {
     const storage = new MemoryStorage();
     const config = createBoardConfig();
@@ -216,6 +274,10 @@ describe("board config and publishing", () => {
       sampleSheet(),
       { fetchImpl: fetchImpl as unknown as typeof fetch },
     );
-    expect(result).toEqual({ status: "error", message: "forbidden" });
+    expect(result).toEqual({
+      status: "error",
+      message: "forbidden",
+      httpStatus: 403,
+    });
   });
 });

@@ -20,6 +20,13 @@ import type {
 import type { BehaviorBindingParametersSet } from "@zmkfirmware/zmk-studio-ts-client/behaviors";
 import { formatBehaviorBinding, formatKeycode } from "./behaviorMetadata";
 import type { KeyboardLayoutType } from "./keyboardLayouts";
+import {
+  HID_USAGE_PAGE_KEYBOARD,
+  dropModifierFlags,
+  extractModifierFlags,
+  getHidUsageCode,
+  getHidUsagePage,
+} from "./keycodes";
 
 export const BOARD_SHEET_VERSION = 1;
 
@@ -109,20 +116,20 @@ export function describeBoardKey(
   if (TRANS_NAMES.has(name)) return { t: "", k: "trans" };
   if (NONE_NAMES.has(name)) return { t: "", k: "none" };
   if (KEY_PRESS_NAMES.has(name)) {
-    return { t: formatKeycode(binding.param1, context.keyboardLayout) };
+    return { t: typedKeyLabel(binding.param1, context.keyboardLayout) };
   }
   // Hold-taps (Layer-Tap, Mod-Tap and custom ones such as "Alpha Layer-Tap"):
   // identified from the parameter metadata rather than the display name.
   if (hasParamShape(behavior, "layerId", "hidUsage")) {
     return {
-      t: formatKeycode(binding.param2, context.keyboardLayout),
+      t: typedKeyLabel(binding.param2, context.keyboardLayout),
       h: layerName(binding.param1, context.layers),
     };
   }
   if (hasParamShape(behavior, "hidUsage", "hidUsage")) {
     return {
-      t: formatKeycode(binding.param2, context.keyboardLayout),
-      h: formatKeycode(binding.param1, context.keyboardLayout),
+      t: typedKeyLabel(binding.param2, context.keyboardLayout),
+      h: typedKeyLabel(binding.param1, context.keyboardLayout),
     };
   }
   return {
@@ -142,11 +149,136 @@ export function describeBoardKey(
 
 /** Drop verbose behavior-name prefixes that waste space on a small key. */
 export function shortenBehaviorLabel(label: string): string {
-  return label
+  const text = label
     .replace(/^Mouse Key Press\s+/i, "")
+    .replace(/^MKP\s+/i, "")
     .replace(/^Bluetooth\s+/i, "BT ")
     .replace(/^Momentary Layer\s+/i, "MO ")
     .trim();
+  const bt = text.match(/^BT Select Profile\s*(\d*)$/i);
+  if (bt) return `BT${bt[1] || "0"}`;
+  return BEHAVIOR_SHORT_NAMES[text.toLowerCase()] ?? text;
+}
+
+const BEHAVIOR_SHORT_NAMES: Record<string, string> = {
+  "left click": "L-Click",
+  "right click": "R-Click",
+  "middle click": "M-Click",
+  "button 4": "Back",
+  "button 5": "Fwd",
+  "serial update mode": "FW更新",
+  "studio unlock": "Unlock",
+  "bt clear": "BT Clear",
+  "bt clear all": "BT Clear All",
+};
+
+/**
+ * What a shifted / unshifted key actually types on the host, per OS keyboard
+ * layout: HID code -> [plain, with Shift]. Only printable symbol keys are
+ * listed; everything else uses its normal key name.
+ */
+const US_CHARS: Record<number, [string, string]> = {
+  0x1e: ["1", "!"],
+  0x1f: ["2", "@"],
+  0x20: ["3", "#"],
+  0x21: ["4", "$"],
+  0x22: ["5", "%"],
+  0x23: ["6", "^"],
+  0x24: ["7", "&"],
+  0x25: ["8", "*"],
+  0x26: ["9", "("],
+  0x27: ["0", ")"],
+  0x2d: ["-", "_"],
+  0x2e: ["=", "+"],
+  0x2f: ["[", "{"],
+  0x30: ["]", "}"],
+  0x31: ["\\", "|"],
+  0x32: ["#", "~"],
+  0x33: [";", ":"],
+  0x34: ["'", '"'],
+  0x35: ["`", "~"],
+  0x36: [",", "<"],
+  0x37: [".", ">"],
+  0x38: ["/", "?"],
+  0x64: ["\\", "|"],
+};
+
+const JIS_CHARS: Record<number, [string, string]> = {
+  ...US_CHARS,
+  0x1f: ["2", '"'],
+  0x23: ["6", "&"],
+  0x24: ["7", "'"],
+  0x25: ["8", "("],
+  0x26: ["9", ")"],
+  0x27: ["0", ""],
+  0x2d: ["-", "="],
+  0x2e: ["^", "~"],
+  0x2f: ["@", "`"],
+  0x30: ["[", "{"],
+  // On a JIS host both the US "\\" and the non-US "#" key type "]".
+  0x31: ["]", "}"],
+  0x32: ["]", "}"],
+  0x33: [";", "+"],
+  0x34: [":", "*"],
+  0x87: ["\\", "_"],
+  0x89: ["¥", "|"],
+};
+delete (JIS_CHARS as Record<number, unknown>)[0x35];
+delete (JIS_CHARS as Record<number, unknown>)[0x64];
+
+const MODIFIER_KEY_NAMES: Record<number, string> = {
+  0xe0: "Ctrl",
+  0xe1: "Shift",
+  0xe2: "Alt",
+  0xe3: "Win",
+  0xe4: "Ctrl",
+  0xe5: "Shift",
+  0xe6: "Alt",
+  0xe7: "Win",
+};
+
+/** Modifier flag bits (left|right) in the order they are written. */
+const MODIFIER_PREFIXES: Array<[number, string]> = [
+  [0x01 | 0x10, "Ctrl"],
+  [0x02 | 0x20, "Shift"],
+  [0x04 | 0x40, "Alt"],
+  [0x08 | 0x80, "Win"],
+];
+const SHIFT_FLAGS = 0x02 | 0x20;
+
+/**
+ * Label a key-press keycode by what it types: `LS(1!)` on a JIS host is "!",
+ * an unshifted `/?` is "/", `LC(PgUp)` is "Ctrl+PgUp".
+ */
+export function typedKeyLabel(
+  hidUsage: number,
+  keyboardLayout?: KeyboardLayoutType,
+): string {
+  const mods = extractModifierFlags(hidUsage);
+  const page = getHidUsagePage(hidUsage);
+  const code = getHidUsageCode(hidUsage);
+  const isKeyboard = page === HID_USAGE_PAGE_KEYBOARD || page === 0;
+  const table = keyboardLayout === "JIS" ? JIS_CHARS : US_CHARS;
+  const chars = isKeyboard ? table[code] : undefined;
+
+  let base: string;
+  let remaining = mods;
+  if (chars) {
+    if (mods & SHIFT_FLAGS && chars[1]) {
+      base = chars[1];
+      remaining = mods & ~SHIFT_FLAGS;
+    } else {
+      base = chars[0];
+    }
+  } else if (isKeyboard && MODIFIER_KEY_NAMES[code]) {
+    base = MODIFIER_KEY_NAMES[code];
+  } else {
+    base = formatKeycode(dropModifierFlags(hidUsage), keyboardLayout);
+  }
+  const prefix = MODIFIER_PREFIXES.filter(([mask]) => remaining & mask).map(
+    ([, name]) => name,
+  );
+  return prefix.length > 0 ? `${prefix.join("+")}+${base}` : base;
 }
 
 function round(value: number): number {

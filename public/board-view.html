@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Keymap Board</title>
+<!--
+  Live cheat-sheet board for an always-on e-paper tablet (BOOX etc.).
+  Served at /board/<id> by worker/index.ts; data comes from /api/board/<id>,
+  which DYA Studio updates whenever the keymap is saved.
+  Pure black & white, no animation, redraws only when the data changes
+  (minimises e-ink refresh). Plain ES2017 for older Android WebViews.
+-->
+<style>
+  :root { --ink:#000; --paper:#fff; --faint:#9a9a9a; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--paper); color:var(--ink); }
+  body {
+    font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;
+    padding:max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+            max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    -webkit-tap-highlight-color:transparent;
+  }
+  header { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; border-bottom:2px solid var(--ink); padding-bottom:4px; }
+  header h1 { font-size:18px; margin:0; font-weight:800; }
+  #toggles { display:flex; gap:4px; flex-wrap:wrap; margin-left:auto; }
+  #toggles button {
+    font:inherit; font-size:12px; font-weight:700; padding:2px 8px; border:2px solid var(--ink);
+    background:var(--paper); color:var(--ink); border-radius:4px;
+  }
+  #toggles button.on { background:var(--ink); color:var(--paper); }
+  #layers { display:grid; gap:6px 14px; margin-top:6px; }
+  .layer h2 { font-size:14px; margin:0 0 2px; font-weight:800; display:flex; gap:6px; align-items:baseline; }
+  .layer h2 span { font-weight:400; font-size:11px; }
+  .board { position:relative; }
+  .key {
+    position:absolute; border:1.5px solid var(--ink); border-radius:5px; overflow:hidden;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+    line-height:1.05; font-weight:700;
+  }
+  .key .t { padding:0 1px; white-space:nowrap; }
+  .key .h { position:absolute; left:0; right:0; bottom:0; background:var(--ink); color:var(--paper); font-weight:700; line-height:1.15; white-space:nowrap; overflow:hidden; }
+  .key.trans { border:1px dashed var(--faint); }
+  .key.none { border:1px dotted var(--faint); }
+  #notes { white-space:pre-wrap; font-size:13px; line-height:1.45; margin-top:8px; border-top:1px solid var(--ink); padding-top:6px; }
+  #notes:empty { display:none; }
+  footer { font-size:11px; margin-top:6px; display:flex; gap:12px; flex-wrap:wrap; }
+  #empty { font-size:15px; line-height:1.7; margin-top:16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Keymap</h1>
+  <div id="toggles"></div>
+</header>
+<div id="layers"></div>
+<div id="notes"></div>
+<div id="empty" hidden></div>
+<footer><span id="updated"></span><span id="status"></span></footer>
+<script>
+(function () {
+  "use strict";
+  var POLL_MS = 60 * 1000;
+  var m = location.pathname.match(/\/board\/([A-Za-z0-9_-]{8,64})/);
+  var q = location.search.match(/[?&]id=([A-Za-z0-9_-]{8,64})/);
+  var id = m ? m[1] : q ? q[1] : null;
+  var HIDE_KEY = "board-hidden-layers:" + id;
+  var CACHE_KEY = "board-cache:" + id;
+  var sheet = null, etag = null, lastOk = null;
+
+  function $(sel) { return document.getElementById(sel); }
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  function hiddenLayers() { try { return JSON.parse(store(HIDE_KEY) || "[]"); } catch (e) { return []; } }
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function fmt(d) { return d.getFullYear() + "/" + pad(d.getMonth() + 1) + "/" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+
+  // Bounding box of every key, honouring rotation around (rx, ry).
+  function bbox(geo) {
+    var b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    geo.forEach(function (k) {
+      var pts = [[k.x, k.y], [k.x + k.w, k.y], [k.x, k.y + k.h], [k.x + k.w, k.y + k.h]];
+      var r = (k.r || 0) * Math.PI / 180, cx = k.rx || 0, cy = k.ry || 0;
+      pts.forEach(function (p) {
+        var x = p[0], y = p[1];
+        if (r) { var dx = x - cx, dy = y - cy; x = cx + dx * Math.cos(r) - dy * Math.sin(r); y = cy + dx * Math.sin(r) + dy * Math.cos(r); }
+        b.x0 = Math.min(b.x0, x); b.y0 = Math.min(b.y0, y); b.x1 = Math.max(b.x1, x); b.y1 = Math.max(b.y1, y);
+      });
+    });
+    return b;
+  }
+
+  function textSize(text, unit, w) {
+    var len = 0;
+    for (var i = 0; i < text.length; i++) len += text.charCodeAt(i) > 0xff ? 2 : 1;
+    var base = unit * 0.42;
+    if (len > 2) base = unit * 0.3;
+    if (len > 4) base = unit * 0.23;
+    if (len > 7) base = unit * 0.18;
+    return Math.max(8, Math.min(base, (unit * w * 0.9) / Math.max(1, len * 0.55)));
+  }
+
+  // Shrink an element's font until it fits its box (labels never wrap or clip).
+  function fit(el, box, size) {
+    el.style.fontSize = size + "px";
+    while (size > 7 && (el.offsetWidth > box.clientWidth - 2 || el.offsetHeight > box.clientHeight)) {
+      size -= 1; el.style.fontSize = size + "px";
+    }
+  }
+
+  function renderToggles() {
+    var box = $("toggles"); box.innerHTML = "";
+    var hidden = hiddenLayers();
+    sheet.layers.forEach(function (layer, i) {
+      var b = document.createElement("button");
+      b.textContent = layer.name;
+      b.className = hidden.indexOf(i) < 0 ? "on" : "";
+      b.onclick = function () {
+        var h = hiddenLayers(), at = h.indexOf(i);
+        if (at < 0) h.push(i); else h.splice(at, 1);
+        store(HIDE_KEY, JSON.stringify(h));
+        render();
+      };
+      box.appendChild(b);
+    });
+  }
+
+  function render(shrink) {
+    if (!sheet) return;
+    shrink = shrink || 1;
+    document.title = sheet.title + " Keymap";
+    $("title").textContent = sheet.title;
+    $("empty").hidden = true;
+    renderToggles();
+    var hidden = hiddenLayers();
+    var shown = [];
+    sheet.layers.forEach(function (layer, i) { if (hidden.indexOf(i) < 0) shown.push(i); });
+    var geo = sheet.geometry, b = bbox(geo);
+    var gw = b.x1 - b.x0, gh = b.y1 - b.y0;
+
+    var notes = $("notes"); notes.textContent = sheet.notes || "";
+    var vw = document.documentElement.clientWidth - 16;
+    var landscape = window.innerWidth > window.innerHeight * 1.15 && shown.length > 1;
+    var cols = landscape ? 2 : 1;
+    var rows = Math.ceil(shown.length / cols) || 1;
+    var chrome = $("layers").getBoundingClientRect().top + notes.offsetHeight + 40;
+    var availH = window.innerHeight - chrome;
+    var unitByW = (vw - (cols - 1) * 14) / cols / gw;
+    var unitByH = (availH / rows - 22) / gh;
+    var unit = Math.max(18, Math.min(unitByW, unitByH, 90) * shrink);
+
+    var wrap = $("layers"); wrap.innerHTML = "";
+    wrap.style.gridTemplateColumns = "repeat(" + cols + ", max-content)";
+    wrap.style.justifyContent = "center";
+    shown.forEach(function (li) {
+      var layer = sheet.layers[li];
+      var sec = document.createElement("section"); sec.className = "layer";
+      var h = document.createElement("h2");
+      h.textContent = layer.name;
+      var sub = document.createElement("span"); sub.textContent = "L" + li; h.appendChild(sub);
+      sec.appendChild(h);
+      var board = document.createElement("div"); board.className = "board";
+      board.style.width = gw * unit + "px"; board.style.height = gh * unit + "px";
+      // Attach before adding keys: fit() needs real layout sizes.
+      sec.appendChild(board);
+      wrap.appendChild(sec);
+      geo.forEach(function (g, pos) {
+        var k = layer.keys[pos] || { t: "", k: "none" };
+        var el = document.createElement("div");
+        var gap = Math.max(1.5, unit * 0.05);
+        el.className = "key" + (k.k ? " " + k.k : "");
+        el.style.left = (g.x - b.x0) * unit + gap / 2 + "px";
+        el.style.top = (g.y - b.y0) * unit + gap / 2 + "px";
+        el.style.width = g.w * unit - gap + "px";
+        el.style.height = g.h * unit - gap + "px";
+        if (g.r) {
+          el.style.transformOrigin = ((g.rx || 0) - g.x) * unit + "px " + ((g.ry || 0) - g.y) * unit + "px";
+          el.style.transform = "rotate(" + g.r + "deg)";
+        }
+        board.appendChild(el);
+        if (!k.k) {
+          var t = document.createElement("div"); t.className = "t";
+          t.textContent = k.t;
+          el.appendChild(t);
+          if (k.h) {
+            el.style.paddingBottom = Math.round(unit * 0.26) + "px";
+            var hl = document.createElement("div"); hl.className = "h";
+            var hs = document.createElement("span"); hs.textContent = k.h; hl.appendChild(hs);
+            hl.style.height = Math.round(unit * 0.26) + "px";
+            el.appendChild(hl);
+            // Shrink, then abbreviate (Function -> Func -> Fun) if it still doesn't fit.
+            var hsz = Math.max(7, Math.round(unit * 0.22));
+            hl.style.fontSize = hsz + "px";
+            while (hsz > 7 && hs.offsetWidth > hl.clientWidth) { hsz -= 1; hl.style.fontSize = hsz + "px"; }
+            [4, 3, 2].forEach(function (n) {
+              if (hs.offsetWidth > hl.clientWidth && k.h.length > n) hs.textContent = k.h.slice(0, n);
+            });
+          }
+          var tsz = Math.round(textSize(k.t, unit, g.w));
+          fit(t, el, tsz);
+          if (t.offsetWidth > el.clientWidth - 2) {
+            // Too long for one line even at the smallest size: wrap to two lines.
+            t.style.whiteSpace = "normal"; t.style.maxWidth = "100%"; t.style.overflowWrap = "anywhere";
+            fit(t, el, tsz);
+          }
+        }
+      });
+    });
+    $("updated").textContent = "キーマップ更新: " + fmt(new Date(sheet.updatedAt));
+    // Make everything fit on one screen (no scrolling on the tablet).
+    if (document.documentElement.scrollHeight > window.innerHeight + 1 && shrink > 0.6) {
+      render(shrink - 0.05);
+    }
+  }
+
+  function setStatus(text) { $("status").textContent = text; }
+
+  function poll() {
+    if (!id) return;
+    var headers = {};
+    if (etag) headers["If-None-Match"] = etag;
+    fetch("/api/board/" + id, { cache: "no-store", headers: headers }).then(function (res) {
+      lastOk = new Date();
+      if (res.status === 304) { setStatus("確認: " + fmt(lastOk).slice(11)); return null; }
+      if (res.status === 404) {
+        $("empty").hidden = false;
+        $("empty").textContent = "まだデータがありません。DYA Studio の Insights タブ「ライブ掲示ボード」で「今すぐボードを更新」を押してください。";
+        setStatus(""); return null;
+      }
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      etag = res.headers.get("ETag");
+      return res.json();
+    }).then(function (data) {
+      if (!data) return;
+      sheet = data;
+      store(CACHE_KEY, JSON.stringify({ etag: etag, sheet: sheet }));
+      render();
+      setStatus("確認: " + fmt(lastOk).slice(11));
+    }).catch(function () {
+      setStatus("オフライン（前回の内容を表示中）");
+    });
+  }
+
+  function keepAwake() {
+    try { if (navigator.wakeLock && document.visibilityState === "visible") navigator.wakeLock.request("screen").catch(function () {}); } catch (e) { /* not supported */ }
+  }
+
+  if (!id) {
+    $("empty").hidden = false;
+    $("empty").textContent = "ボードIDがありません。DYA Studio の Insights タブに表示されるURLを開いてください。";
+    return;
+  }
+  try {
+    var cached = JSON.parse(store(CACHE_KEY) || "null");
+    if (cached && cached.sheet) { sheet = cached.sheet; etag = cached.etag; render(); }
+  } catch (e) { /* ignore */ }
+  poll();
+  keepAwake();
+  setInterval(poll, POLL_MS);
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") { poll(); keepAwake(); } });
+  var resizeTimer = null;
+  window.addEventListener("resize", function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(function () { render(); }, 300); });
+})();
+</script>
+</body>
+</html>

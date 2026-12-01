@@ -48,6 +48,7 @@ import { ResetVersionMenu } from "../components/versionHistory/ResetVersionMenu"
 import { VersionDiffModal } from "../components/versionHistory/VersionDiffModal";
 import { useKeymapVersionHistory } from "../hooks/versionHistory/useKeymapVersionHistory";
 import { useIsTabActive } from "../hooks/useIsTabActive";
+import { useBoardPublisher } from "../hooks/useBoardPublisher";
 
 // Persists whether the Keymap tab's insights (heatmap / key usage) sidebar is
 // expanded, so the choice survives a reload.
@@ -68,6 +69,10 @@ export function KeymapPage() {
   // to label macro keys, not to paint the preview, so we don't let its RPCs
   // compete with the keymap load. autoLoad:false suppresses the on-mount fetch.
   const runtimeMacro = useRuntimeMacro({ autoLoad: false });
+  // Live cheat-sheet board (Insights tab → "Live board"): re-upload the saved
+  // keymap automatically so an always-on display next to the keyboard follows
+  // edits made here.
+  useBoardPublisher(keymap, runtimeMacro.macros, { autoSync: true });
   const inputStream = useInputStream();
   // Snapshots the keymap into IndexedDB after every full load, and drives the
   // "restore a previous version" flow behind the reset dropdown.
@@ -611,183 +616,45 @@ export function KeymapPage() {
                 : undefined
             }
           >
-          <div>
-            {/* Layer Tabs */}
-            <div className="flex flex-wrap items-center gap-2 mb-6">
-              <div className="flex gap-2 flex-1 overflow-x-auto pb-2 basis-full sm:basis-auto">
-                {keymap.keymap.layers.map((layer, index) => (
-                  <button
-                    key={layer.id}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
-                      index === selectedLayerIndex
-                        ? "bg-[var(--color-electric)]/20 text-[var(--color-electric)] border border-[var(--color-electric)]/30"
-                        : "text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-border)]"
-                    }`}
-                    onClick={() => setSelectedLayerIndex(index)}
-                  >
-                    {layer.name || t("Layer {{id}}", { id: index })}
-                  </button>
-                ))}
-              </div>
-
-              {/* Layer Management Buttons */}
-              <Tooltip.Provider delayDuration={200}>
-                <div className="flex items-center gap-1 border-l border-[var(--color-border)] pl-2 ml-auto">
-                  {/* Layer Sorting Label */}
-                  <span className="text-xs text-[var(--color-text-muted)] mr-1">
-                    {t("Sort")}:
-                  </span>
-
-                  {/* Move Up Button */}
-                  <Tooltip.Root>
-                    <Tooltip.Trigger asChild>
-                      <button
-                        className="p-2 rounded-lg hover:bg-[var(--color-border)] disabled:opacity-30 disabled:cursor-not-allowed"
-                        onClick={handleMoveLayerUp}
-                        disabled={selectedLayerIndex <= 0}
-                        aria-label={t("Move layer up (higher priority)")}
-                      >
-                        <IconChevronUp
-                          size={16}
-                          className="text-[var(--color-text-muted)]"
-                        />
-                      </button>
-                    </Tooltip.Trigger>
-                    <Tooltip.Portal>
-                      <Tooltip.Content
-                        className="px-2 py-1 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50"
-                        sideOffset={5}
-                      >
-                        {t("Move layer up (higher priority)")}
-                        <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
-                      </Tooltip.Content>
-                    </Tooltip.Portal>
-                  </Tooltip.Root>
-
-                  {/* Move Down Button */}
-                  <Tooltip.Root>
-                    <Tooltip.Trigger asChild>
-                      <button
-                        className="p-2 rounded-lg hover:bg-[var(--color-border)] disabled:opacity-30 disabled:cursor-not-allowed"
-                        onClick={handleMoveLayerDown}
-                        disabled={
-                          selectedLayerIndex >= keymap.keymap.layers.length - 1
-                        }
-                        aria-label={t("Move layer down (lower priority)")}
-                      >
-                        <IconChevronDown
-                          size={16}
-                          className="text-[var(--color-text-muted)]"
-                        />
-                      </button>
-                    </Tooltip.Trigger>
-                    <Tooltip.Portal>
-                      <Tooltip.Content
-                        className="px-2 py-1 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50"
-                        sideOffset={5}
-                      >
-                        {t("Move layer down (lower priority)")}
-                        <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
-                      </Tooltip.Content>
-                    </Tooltip.Portal>
-                  </Tooltip.Root>
+            <div>
+              {/* Layer Tabs */}
+              <div className="flex flex-wrap items-center gap-2 mb-6">
+                <div className="flex gap-2 flex-1 overflow-x-auto pb-2 basis-full sm:basis-auto">
+                  {keymap.keymap.layers.map((layer, index) => (
+                    <button
+                      key={layer.id}
+                      className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                        index === selectedLayerIndex
+                          ? "bg-[var(--color-electric)]/20 text-[var(--color-electric)] border border-[var(--color-electric)]/30"
+                          : "text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-border)]"
+                      }`}
+                      onClick={() => setSelectedLayerIndex(index)}
+                    >
+                      {layer.name || t("Layer {{id}}", { id: index })}
+                    </button>
+                  ))}
                 </div>
 
-                {/* Layer Add/Delete/Restore Buttons */}
-                <div className="flex items-center gap-1 border-l border-[var(--color-border)] pl-2">
-                  {/* Rename Layer Button */}
-                  <Tooltip.Root>
-                    <Tooltip.Trigger asChild>
-                      <button
-                        className="p-2 rounded-lg hover:bg-[var(--color-border)] disabled:opacity-30 disabled:cursor-not-allowed"
-                        onClick={handleOpenRenameDialog}
-                        aria-label={t("Rename current layer")}
-                      >
-                        <IconPencil
-                          size={16}
-                          className="text-[var(--color-text-muted)]"
-                        />
-                      </button>
-                    </Tooltip.Trigger>
-                    <Tooltip.Portal>
-                      <Tooltip.Content
-                        className="px-2 py-1 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50"
-                        sideOffset={5}
-                      >
-                        {t("Rename current layer")}
-                        <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
-                      </Tooltip.Content>
-                    </Tooltip.Portal>
-                  </Tooltip.Root>
+                {/* Layer Management Buttons */}
+                <Tooltip.Provider delayDuration={200}>
+                  <div className="flex items-center gap-1 border-l border-[var(--color-border)] pl-2 ml-auto">
+                    {/* Layer Sorting Label */}
+                    <span className="text-xs text-[var(--color-text-muted)] mr-1">
+                      {t("Sort")}:
+                    </span>
 
-                  {/* Add Layer Button */}
-                  <Tooltip.Root>
-                    <Tooltip.Trigger asChild>
-                      <button
-                        className="p-2 rounded-lg hover:bg-[var(--color-border)] disabled:opacity-30 disabled:cursor-not-allowed"
-                        onClick={handleAddLayer}
-                        disabled={
-                          keymap.availableLayers <= keymap.keymap.layers.length
-                        }
-                        aria-label={t("Add new layer")}
-                      >
-                        <IconPlus
-                          size={16}
-                          className="text-[var(--color-neon)]"
-                        />
-                      </button>
-                    </Tooltip.Trigger>
-                    <Tooltip.Portal>
-                      <Tooltip.Content
-                        className="px-2 py-1 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50"
-                        sideOffset={5}
-                      >
-                        {t("Add new layer")}
-                        <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
-                      </Tooltip.Content>
-                    </Tooltip.Portal>
-                  </Tooltip.Root>
-
-                  {/* Delete Layer Button */}
-                  <Tooltip.Root>
-                    <Tooltip.Trigger asChild>
-                      <button
-                        className="p-2 rounded-lg hover:bg-[var(--color-border)] disabled:opacity-30 disabled:cursor-not-allowed"
-                        onClick={handleDeleteLayer}
-                        disabled={keymap.keymap.layers.length <= 1}
-                        aria-label={t("Delete current layer")}
-                      >
-                        <IconTrash size={16} className="text-red-400" />
-                      </button>
-                    </Tooltip.Trigger>
-                    <Tooltip.Portal>
-                      <Tooltip.Content
-                        className="px-2 py-1 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50"
-                        sideOffset={5}
-                      >
-                        {t("Delete current layer")}
-                        <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
-                      </Tooltip.Content>
-                    </Tooltip.Portal>
-                  </Tooltip.Root>
-
-                  {/* Restore Layer Button — opens a popup listing the device's
-                      deleted (restorable) layers: a "restore all" action on top,
-                      then one row per deleted layer. */}
-                  <div className="relative">
+                    {/* Move Up Button */}
                     <Tooltip.Root>
                       <Tooltip.Trigger asChild>
                         <button
                           className="p-2 rounded-lg hover:bg-[var(--color-border)] disabled:opacity-30 disabled:cursor-not-allowed"
-                          onClick={() => setShowRestoreMenu((open) => !open)}
-                          disabled={keymap.removedLayerIds.length === 0}
-                          aria-label={t("Restore deleted layer")}
-                          aria-haspopup="menu"
-                          aria-expanded={showRestoreMenu}
+                          onClick={handleMoveLayerUp}
+                          disabled={selectedLayerIndex <= 0}
+                          aria-label={t("Move layer up (higher priority)")}
                         >
-                          <IconRestore
+                          <IconChevronUp
                             size={16}
-                            className="text-[var(--color-electric)]"
+                            className="text-[var(--color-text-muted)]"
                           />
                         </button>
                       </Tooltip.Trigger>
@@ -796,280 +663,424 @@ export function KeymapPage() {
                           className="px-2 py-1 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50"
                           sideOffset={5}
                         >
-                          {keymap.removedLayerIds.length > 0
-                            ? t("Restore deleted layer ({{count}} available)", {
-                                count: keymap.removedLayerIds.length,
-                              })
-                            : t("No deleted layers to restore")}
+                          {t("Move layer up (higher priority)")}
                           <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
                         </Tooltip.Content>
                       </Tooltip.Portal>
                     </Tooltip.Root>
 
-                    {showRestoreMenu && keymap.removedLayerIds.length > 0 && (
-                      <>
-                        {/* Click-away backdrop */}
+                    {/* Move Down Button */}
+                    <Tooltip.Root>
+                      <Tooltip.Trigger asChild>
                         <button
-                          type="button"
-                          aria-hidden="true"
-                          tabIndex={-1}
-                          className="fixed inset-0 z-40 cursor-default"
-                          onClick={() => setShowRestoreMenu(false)}
-                        />
-                        <div
-                          role="menu"
-                          aria-label={t("Restore deleted layer")}
-                          className="absolute right-0 top-full mt-1 z-50 min-w-[12rem] max-h-64 overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-elevated)] shadow-xl py-1"
+                          className="p-2 rounded-lg hover:bg-[var(--color-border)] disabled:opacity-30 disabled:cursor-not-allowed"
+                          onClick={handleMoveLayerDown}
+                          disabled={
+                            selectedLayerIndex >=
+                            keymap.keymap.layers.length - 1
+                          }
+                          aria-label={t("Move layer down (lower priority)")}
                         >
+                          <IconChevronDown
+                            size={16}
+                            className="text-[var(--color-text-muted)]"
+                          />
+                        </button>
+                      </Tooltip.Trigger>
+                      <Tooltip.Portal>
+                        <Tooltip.Content
+                          className="px-2 py-1 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50"
+                          sideOffset={5}
+                        >
+                          {t("Move layer down (lower priority)")}
+                          <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
+                        </Tooltip.Content>
+                      </Tooltip.Portal>
+                    </Tooltip.Root>
+                  </div>
+
+                  {/* Layer Add/Delete/Restore Buttons */}
+                  <div className="flex items-center gap-1 border-l border-[var(--color-border)] pl-2">
+                    {/* Rename Layer Button */}
+                    <Tooltip.Root>
+                      <Tooltip.Trigger asChild>
+                        <button
+                          className="p-2 rounded-lg hover:bg-[var(--color-border)] disabled:opacity-30 disabled:cursor-not-allowed"
+                          onClick={handleOpenRenameDialog}
+                          aria-label={t("Rename current layer")}
+                        >
+                          <IconPencil
+                            size={16}
+                            className="text-[var(--color-text-muted)]"
+                          />
+                        </button>
+                      </Tooltip.Trigger>
+                      <Tooltip.Portal>
+                        <Tooltip.Content
+                          className="px-2 py-1 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50"
+                          sideOffset={5}
+                        >
+                          {t("Rename current layer")}
+                          <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
+                        </Tooltip.Content>
+                      </Tooltip.Portal>
+                    </Tooltip.Root>
+
+                    {/* Add Layer Button */}
+                    <Tooltip.Root>
+                      <Tooltip.Trigger asChild>
+                        <button
+                          className="p-2 rounded-lg hover:bg-[var(--color-border)] disabled:opacity-30 disabled:cursor-not-allowed"
+                          onClick={handleAddLayer}
+                          disabled={
+                            keymap.availableLayers <=
+                            keymap.keymap.layers.length
+                          }
+                          aria-label={t("Add new layer")}
+                        >
+                          <IconPlus
+                            size={16}
+                            className="text-[var(--color-neon)]"
+                          />
+                        </button>
+                      </Tooltip.Trigger>
+                      <Tooltip.Portal>
+                        <Tooltip.Content
+                          className="px-2 py-1 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50"
+                          sideOffset={5}
+                        >
+                          {t("Add new layer")}
+                          <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
+                        </Tooltip.Content>
+                      </Tooltip.Portal>
+                    </Tooltip.Root>
+
+                    {/* Delete Layer Button */}
+                    <Tooltip.Root>
+                      <Tooltip.Trigger asChild>
+                        <button
+                          className="p-2 rounded-lg hover:bg-[var(--color-border)] disabled:opacity-30 disabled:cursor-not-allowed"
+                          onClick={handleDeleteLayer}
+                          disabled={keymap.keymap.layers.length <= 1}
+                          aria-label={t("Delete current layer")}
+                        >
+                          <IconTrash size={16} className="text-red-400" />
+                        </button>
+                      </Tooltip.Trigger>
+                      <Tooltip.Portal>
+                        <Tooltip.Content
+                          className="px-2 py-1 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50"
+                          sideOffset={5}
+                        >
+                          {t("Delete current layer")}
+                          <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
+                        </Tooltip.Content>
+                      </Tooltip.Portal>
+                    </Tooltip.Root>
+
+                    {/* Restore Layer Button — opens a popup listing the device's
+                      deleted (restorable) layers: a "restore all" action on top,
+                      then one row per deleted layer. */}
+                    <div className="relative">
+                      <Tooltip.Root>
+                        <Tooltip.Trigger asChild>
                           <button
-                            role="menuitem"
-                            className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-left text-[var(--color-electric)] hover:bg-[var(--color-border)]"
-                            onClick={handleRestoreAllLayers}
+                            className="p-2 rounded-lg hover:bg-[var(--color-border)] disabled:opacity-30 disabled:cursor-not-allowed"
+                            onClick={() => setShowRestoreMenu((open) => !open)}
+                            disabled={keymap.removedLayerIds.length === 0}
+                            aria-label={t("Restore deleted layer")}
+                            aria-haspopup="menu"
+                            aria-expanded={showRestoreMenu}
                           >
-                            <IconRestore size={14} />
-                            {t("Restore all deleted layers ({{count}})", {
-                              count: keymap.removedLayerIds.length,
-                            })}
+                            <IconRestore
+                              size={16}
+                              className="text-[var(--color-electric)]"
+                            />
                           </button>
-                          <div className="my-1 border-t border-[var(--color-border)]" />
-                          {keymap.removedLayerIds.map((layerId) => (
+                        </Tooltip.Trigger>
+                        <Tooltip.Portal>
+                          <Tooltip.Content
+                            className="px-2 py-1 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50"
+                            sideOffset={5}
+                          >
+                            {keymap.removedLayerIds.length > 0
+                              ? t(
+                                  "Restore deleted layer ({{count}} available)",
+                                  {
+                                    count: keymap.removedLayerIds.length,
+                                  },
+                                )
+                              : t("No deleted layers to restore")}
+                            <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
+                          </Tooltip.Content>
+                        </Tooltip.Portal>
+                      </Tooltip.Root>
+
+                      {showRestoreMenu && keymap.removedLayerIds.length > 0 && (
+                        <>
+                          {/* Click-away backdrop */}
+                          <button
+                            type="button"
+                            aria-hidden="true"
+                            tabIndex={-1}
+                            className="fixed inset-0 z-40 cursor-default"
+                            onClick={() => setShowRestoreMenu(false)}
+                          />
+                          <div
+                            role="menu"
+                            aria-label={t("Restore deleted layer")}
+                            className="absolute right-0 top-full mt-1 z-50 min-w-[12rem] max-h-64 overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-elevated)] shadow-xl py-1"
+                          >
                             <button
-                              key={`restore-${layerId}`}
                               role="menuitem"
-                              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-[var(--color-text-secondary)] hover:bg-[var(--color-border)] hover:text-[var(--color-text)]"
-                              onClick={() => handleRestoreLayer(layerId)}
+                              className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-left text-[var(--color-electric)] hover:bg-[var(--color-border)]"
+                              onClick={handleRestoreAllLayers}
                             >
-                              <IconRestore
-                                size={14}
-                                className="text-[var(--color-text-muted)]"
-                              />
-                              {t("Layer {{id}}", { id: layerId })}
+                              <IconRestore size={14} />
+                              {t("Restore all deleted layers ({{count}})", {
+                                count: keymap.removedLayerIds.length,
+                              })}
                             </button>
-                          ))}
-                        </div>
-                      </>
-                    )}
+                            <div className="my-1 border-t border-[var(--color-border)]" />
+                            {keymap.removedLayerIds.map((layerId) => (
+                              <button
+                                key={`restore-${layerId}`}
+                                role="menuitem"
+                                className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-[var(--color-text-secondary)] hover:bg-[var(--color-border)] hover:text-[var(--color-text)]"
+                                onClick={() => handleRestoreLayer(layerId)}
+                              >
+                                <IconRestore
+                                  size={14}
+                                  className="text-[var(--color-text-muted)]"
+                                />
+                                {t("Layer {{id}}", { id: layerId })}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </Tooltip.Provider>
-            </div>
-
-            <div className="flex items-center gap-2 justify-between flex-wrap mb-4">
-              {/* Physical Layout Selector (if multiple layouts) */}
-              {keymap.physicalLayouts &&
-                keymap.physicalLayouts.layouts.length > 1 && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-[var(--color-text-muted)]">
-                      {t("Physical Layout")}:
-                    </span>
-                    <select
-                      value={keymap.physicalLayouts.activeLayoutIndex}
-                      onChange={(e) =>
-                        keymap.setActiveLayout(Number(e.target.value))
-                      }
-                      className="px-2 py-1 rounded bg-[var(--color-surface)] border border-[var(--color-border)] text-sm text-[var(--color-text)]"
-                    >
-                      {keymap.physicalLayouts.layouts.map((layout, index) => (
-                        <option key={index} value={index}>
-                          {layout.name || t("Layout {{id}}", { id: index + 1 })}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-              {/* Keyboard Layout Selector */}
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-[var(--color-text-muted)]">
-                  {t("OS Layout")}:
-                </span>
-                <select
-                  value={keyboardLayoutContext.layout}
-                  onChange={(e) =>
-                    keyboardLayoutContext.setLayout(
-                      e.target
-                        .value as import("../lib/keyboardLayouts").KeyboardLayoutType,
-                    )
-                  }
-                  className="px-2 py-1 rounded bg-[var(--color-surface)] border border-[var(--color-border)] text-sm text-[var(--color-text)]"
-                >
-                  {getAvailableLayouts().map((layoutType) => (
-                    <option key={layoutType} value={layoutType}>
-                      {getLayoutLabel(layoutType)}
-                    </option>
-                  ))}
-                </select>
-                <Tooltip.Provider delayDuration={200}>
-                  {/* Tips: */}
-                  <Tooltip.Root>
-                    <Tooltip.Trigger asChild>
-                      <IconInfoCircle size={14} />
-                    </Tooltip.Trigger>
-                    <Tooltip.Portal>
-                      <Tooltip.Content
-                        className="px-3 py-2 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50 max-w-xs"
-                        sideOffset={5}
-                      >
-                        <div className="mb-1 font-semibold text-[var(--color-electric)]">
-                          {t("Choose OS's keyboard layout setting")}
-                        </div>
-                        <ul className="list-disc pl-4 space-y-1">
-                          <li>
-                            {t(
-                              "This setting only affects the visual key labels in DYA Studio web UI.",
-                            )}
-                          </li>
-                          <li>
-                            {t(
-                              "Changing this does not update any firmware setting. The keyboard is detected as US regardless of this setting. Please change the layout setting in your OS if needed. For MacOS, USB connection is always detected as US and cannot be changed for now.",
-                            )}
-                          </li>
-                          <li>
-                            {t(
-                              "The selection is saved in your browser's local storage for now.",
-                            )}
-                          </li>
-                        </ul>
-                        <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
-                      </Tooltip.Content>
-                    </Tooltip.Portal>
-                  </Tooltip.Root>
                 </Tooltip.Provider>
               </div>
-            </div>
 
-            {/* Keyboard Layout */}
-            {currentLayer && (
-              <div className="glass-card p-8 relative">
-                {/* Status indicator: unsaved edits (neon), saved-but-
+              <div className="flex items-center gap-2 justify-between flex-wrap mb-4">
+                {/* Physical Layout Selector (if multiple layouts) */}
+                {keymap.physicalLayouts &&
+                  keymap.physicalLayouts.layouts.length > 1 && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-[var(--color-text-muted)]">
+                        {t("Physical Layout")}:
+                      </span>
+                      <select
+                        value={keymap.physicalLayouts.activeLayoutIndex}
+                        onChange={(e) =>
+                          keymap.setActiveLayout(Number(e.target.value))
+                        }
+                        className="px-2 py-1 rounded bg-[var(--color-surface)] border border-[var(--color-border)] text-sm text-[var(--color-text)]"
+                      >
+                        {keymap.physicalLayouts.layouts.map((layout, index) => (
+                          <option key={index} value={index}>
+                            {layout.name ||
+                              t("Layout {{id}}", { id: index + 1 })}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                {/* Keyboard Layout Selector */}
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-[var(--color-text-muted)]">
+                    {t("OS Layout")}:
+                  </span>
+                  <select
+                    value={keyboardLayoutContext.layout}
+                    onChange={(e) =>
+                      keyboardLayoutContext.setLayout(
+                        e.target
+                          .value as import("../lib/keyboardLayouts").KeyboardLayoutType,
+                      )
+                    }
+                    className="px-2 py-1 rounded bg-[var(--color-surface)] border border-[var(--color-border)] text-sm text-[var(--color-text)]"
+                  >
+                    {getAvailableLayouts().map((layoutType) => (
+                      <option key={layoutType} value={layoutType}>
+                        {getLayoutLabel(layoutType)}
+                      </option>
+                    ))}
+                  </select>
+                  <Tooltip.Provider delayDuration={200}>
+                    {/* Tips: */}
+                    <Tooltip.Root>
+                      <Tooltip.Trigger asChild>
+                        <IconInfoCircle size={14} />
+                      </Tooltip.Trigger>
+                      <Tooltip.Portal>
+                        <Tooltip.Content
+                          className="px-3 py-2 rounded bg-[var(--color-surface-elevated)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] shadow-lg z-50 max-w-xs"
+                          sideOffset={5}
+                        >
+                          <div className="mb-1 font-semibold text-[var(--color-electric)]">
+                            {t("Choose OS's keyboard layout setting")}
+                          </div>
+                          <ul className="list-disc pl-4 space-y-1">
+                            <li>
+                              {t(
+                                "This setting only affects the visual key labels in DYA Studio web UI.",
+                              )}
+                            </li>
+                            <li>
+                              {t(
+                                "Changing this does not update any firmware setting. The keyboard is detected as US regardless of this setting. Please change the layout setting in your OS if needed. For MacOS, USB connection is always detected as US and cannot be changed for now.",
+                              )}
+                            </li>
+                            <li>
+                              {t(
+                                "The selection is saved in your browser's local storage for now.",
+                              )}
+                            </li>
+                          </ul>
+                          <Tooltip.Arrow className="fill-[var(--color-surface-elevated)]" />
+                        </Tooltip.Content>
+                      </Tooltip.Portal>
+                    </Tooltip.Root>
+                  </Tooltip.Provider>
+                </div>
+              </div>
+
+              {/* Keyboard Layout */}
+              {currentLayer && (
+                <div className="glass-card p-8 relative">
+                  {/* Status indicator: unsaved edits (neon), saved-but-
                     customized-from-default (electric/blue), or saved-and-stock
                     (muted). */}
-                <div
-                  className="absolute top-3 right-3 z-10 flex items-center gap-1.5 px-2 py-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)]/70 text-xs"
-                  title={
-                    !keymap.hasUnsavedChanges &&
-                    keymap.isKeymapChangedFromDefault
-                      ? t("Saved — changed from the default keymap")
-                      : undefined
-                  }
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      keymap.hasUnsavedChanges
-                        ? "bg-[var(--color-neon)]"
-                        : keymap.isKeymapChangedFromDefault
-                          ? "bg-[var(--color-electric)]"
-                          : "bg-[var(--color-text-muted)]"
-                    }`}
-                  />
-                  <span
-                    className={
-                      keymap.hasUnsavedChanges
-                        ? "text-[var(--color-neon)]"
-                        : keymap.isKeymapChangedFromDefault
-                          ? "text-[var(--color-electric)]"
-                          : "text-[var(--color-text-muted)]"
+                  <div
+                    className="absolute top-3 right-3 z-10 flex items-center gap-1.5 px-2 py-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)]/70 text-xs"
+                    title={
+                      !keymap.hasUnsavedChanges &&
+                      keymap.isKeymapChangedFromDefault
+                        ? t("Saved — changed from the default keymap")
+                        : undefined
                     }
                   >
-                    {keymap.hasUnsavedChanges
-                      ? t("Unsaved changes")
-                      : t("Saved")}
-                  </span>
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        keymap.hasUnsavedChanges
+                          ? "bg-[var(--color-neon)]"
+                          : keymap.isKeymapChangedFromDefault
+                            ? "bg-[var(--color-electric)]"
+                            : "bg-[var(--color-text-muted)]"
+                      }`}
+                    />
+                    <span
+                      className={
+                        keymap.hasUnsavedChanges
+                          ? "text-[var(--color-neon)]"
+                          : keymap.isKeymapChangedFromDefault
+                            ? "text-[var(--color-electric)]"
+                            : "text-[var(--color-text-muted)]"
+                      }
+                    >
+                      {keymap.hasUnsavedChanges
+                        ? t("Unsaved changes")
+                        : t("Saved")}
+                    </span>
+                  </div>
+                  <KeyboardLayout
+                    layout={currentLayout}
+                    layer={currentLayer}
+                    layers={keymap.keymap.layers}
+                    behaviors={keymap.behaviors}
+                    selectedKey={selectedKeyPosition}
+                    onKeyClick={handleKeyClick}
+                    onKeyReset={handleKeyReset}
+                    onKeyResetToDefault={handleKeyResetToDefault}
+                    isBindingModified={keymap.isBindingModified}
+                    isBindingOriginalKnown={keymap.isBindingOriginalKnown}
+                    isBindingChangedFromDefault={
+                      keymap.isBindingChangedFromDefault
+                    }
+                    getOriginalBinding={keymap.getOriginalBinding}
+                    getDefaultBinding={keymap.getDefaultBinding}
+                    keyboardLayout={keyboardLayoutContext.layout}
+                    runtimeMacros={runtimeMacro.macros}
+                    modules={
+                      physicalLayoutModules.isAvailable
+                        ? physicalLayoutModules.modules
+                        : []
+                    }
+                    highlightedKeys={inputStream.highlightedKeys}
+                  />
                 </div>
-                <KeyboardLayout
-                  layout={currentLayout}
-                  layer={currentLayer}
+              )}
+
+              {physicalLayoutModules.error && (
+                <div className="glass-card p-4 mt-4 border-yellow-500/20 bg-yellow-500/10 flex items-center gap-3">
+                  <div className="p-2">
+                    <IconAlertTriangle size={24} />
+                  </div>
+                  <p className="text-sm">
+                    {t(
+                      "Physical layout module preview could not be loaded: {{error}}",
+                      { error: physicalLayoutModules.error },
+                    )}
+                  </p>
+                </div>
+              )}
+
+              {/* Sensor Rotation Configuration */}
+              {!sensorRotate.isAvailable && (
+                <div className="glass-card p-4 mt-6 mb-4 border-yellow-500/20 bg-yellow-500/10 flex items-center gap-3">
+                  <div className="p-2">
+                    <IconAlertTriangle size={24} />
+                  </div>
+                  <p className="text-sm">
+                    {t(
+                      "Runtime sensor rotation subsystem is not available for your keyboard. Rotary encoder configuration will not be displayed. You can enable the feature by applying cormoran/zmk-behavior-runtime-sensor-rotate in your firmware.",
+                    )}
+                    <br />
+                    <a
+                      href="https://github.com/cormoran/zmk-behavior-runtime-sensor-rotate"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[var(--color-electric)] underline mx-1"
+                    >
+                      cormoran/zmk-behavior-runtime-sensor-rotate
+                    </a>
+                  </p>
+                </div>
+              )}
+
+              {sensorRotate.isAvailable && currentLayer && (
+                <div className="mt-6">
+                  <SensorRotationConfig
+                    selectedLayerId={currentLayer.id}
+                    behaviors={keymap.behaviors}
+                    layers={layersForSelector}
+                    keyboardLayout={keyboardLayoutContext.layout}
+                  />
+                </div>
+              )}
+            </div>
+            {showInsightsPanel && (
+              <div className="mt-6 xl:mt-0 xl:sticky xl:top-6">
+                <KeymapInsightsPanel
+                  activeLayout={currentLayout}
                   layers={keymap.keymap.layers}
+                  layersForSelector={layersForSelector}
                   behaviors={keymap.behaviors}
-                  selectedKey={selectedKeyPosition}
-                  onKeyClick={handleKeyClick}
-                  onKeyReset={handleKeyReset}
-                  onKeyResetToDefault={handleKeyResetToDefault}
-                  isBindingModified={keymap.isBindingModified}
-                  isBindingOriginalKnown={keymap.isBindingOriginalKnown}
-                  isBindingChangedFromDefault={
-                    keymap.isBindingChangedFromDefault
-                  }
-                  getOriginalBinding={keymap.getOriginalBinding}
-                  getDefaultBinding={keymap.getDefaultBinding}
+                  originalBindings={keymap.originalBindings}
                   keyboardLayout={keyboardLayoutContext.layout}
                   runtimeMacros={runtimeMacro.macros}
-                  modules={
-                    physicalLayoutModules.isAvailable
-                      ? physicalLayoutModules.modules
-                      : []
-                  }
                   highlightedKeys={inputStream.highlightedKeys}
+                  activeLayerIndex={inputStream.activeLayerIndex}
+                  isStreamEnabled={inputStream.isEnabled}
+                  t={t}
+                  tr={tr}
                 />
               </div>
             )}
-
-            {physicalLayoutModules.error && (
-              <div className="glass-card p-4 mt-4 border-yellow-500/20 bg-yellow-500/10 flex items-center gap-3">
-                <div className="p-2">
-                  <IconAlertTriangle size={24} />
-                </div>
-                <p className="text-sm">
-                  {t(
-                    "Physical layout module preview could not be loaded: {{error}}",
-                    { error: physicalLayoutModules.error },
-                  )}
-                </p>
-              </div>
-            )}
-
-            {/* Sensor Rotation Configuration */}
-            {!sensorRotate.isAvailable && (
-              <div className="glass-card p-4 mt-6 mb-4 border-yellow-500/20 bg-yellow-500/10 flex items-center gap-3">
-                <div className="p-2">
-                  <IconAlertTriangle size={24} />
-                </div>
-                <p className="text-sm">
-                  {t(
-                    "Runtime sensor rotation subsystem is not available for your keyboard. Rotary encoder configuration will not be displayed. You can enable the feature by applying cormoran/zmk-behavior-runtime-sensor-rotate in your firmware.",
-                  )}
-                  <br />
-                  <a
-                    href="https://github.com/cormoran/zmk-behavior-runtime-sensor-rotate"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[var(--color-electric)] underline mx-1"
-                  >
-                    cormoran/zmk-behavior-runtime-sensor-rotate
-                  </a>
-                </p>
-              </div>
-            )}
-
-            {sensorRotate.isAvailable && currentLayer && (
-              <div className="mt-6">
-                <SensorRotationConfig
-                  selectedLayerId={currentLayer.id}
-                  behaviors={keymap.behaviors}
-                  layers={layersForSelector}
-                  keyboardLayout={keyboardLayoutContext.layout}
-                />
-              </div>
-            )}
-          </div>
-          {showInsightsPanel && (
-            <div className="mt-6 xl:mt-0 xl:sticky xl:top-6">
-              <KeymapInsightsPanel
-                activeLayout={currentLayout}
-                layers={keymap.keymap.layers}
-                layersForSelector={layersForSelector}
-                behaviors={keymap.behaviors}
-                originalBindings={keymap.originalBindings}
-                keyboardLayout={keyboardLayoutContext.layout}
-                runtimeMacros={runtimeMacro.macros}
-                highlightedKeys={inputStream.highlightedKeys}
-                activeLayerIndex={inputStream.activeLayerIndex}
-                isStreamEnabled={inputStream.isEnabled}
-                t={t}
-                tr={tr}
-              />
-            </div>
-          )}
           </div>
         )}
         {/* Info */}
